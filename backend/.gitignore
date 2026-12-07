@@ -36,6 +36,7 @@ model_artifacts/
 *.pth
 *.onnx
 *.h5
+*.keras
 model_manifest.local.json
 
 # --- Editors / OS ---

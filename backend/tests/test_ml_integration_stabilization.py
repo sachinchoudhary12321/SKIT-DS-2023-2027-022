@@ -29,13 +29,14 @@ class StubImageStorage:
     """Small synchronous storage substitute for service tests."""
 
     def __init__(self, read_error: Exception | None = None) -> None:
-        self.saved: list[ValidatedImage] = []
+        self.saved: list[tuple[bytes, str]] = []
         self.deleted: list[str] = []
         self._read_error = read_error
 
-    def save(self, image: ValidatedImage) -> str:
-        self.saved.append(image)
-        return ("a" * 32) + image.extension
+    def save(self, data: bytes, extension: str) -> str:
+        """Same signature as ``ImageStorage.save``."""
+        self.saved.append((data, extension))
+        return ("a" * 32) + extension
 
     def read_bytes(self, stored_filename: str) -> bytes:
         if self._read_error is not None:

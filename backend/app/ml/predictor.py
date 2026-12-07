@@ -6,12 +6,13 @@ import io
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from starlette.concurrency import run_in_threadpool
 
 from app.core.config import Settings
 from app.core.exceptions import ModelNotAvailableError
-from app.ml.model_loader import LoadedModel, ModelLoader
+from app.ml.model_loader import LoadedModel, ModelLoader, ModelManifest
 
 
 class ModelInferenceError(RuntimeError):
@@ -75,6 +76,13 @@ class CropDiseasePredictor:
     def is_available(self) -> bool:
         return self._model_loader.is_available
 
+    @property
+    def unavailable_reason(self) -> str | None:
+        """Safe, client-displayable reason when no model is loaded."""
+        if self._model_loader.is_available:
+            return None
+        return self._model_loader.unavailable_reason
+
     async def warm_up(self) -> bool:
         """Load the model once if configured and report availability."""
 
@@ -105,34 +113,65 @@ class CropDiseasePredictor:
         loaded: LoadedModel,
         image_bytes: bytes,
     ) -> PredictionResult:
+        manifest = loaded.manifest
+        normalized = _preprocess_image(image_bytes, manifest)
+
+        if manifest.artifact_format == "keras_image_classifier":
+            result = self._run_keras(loaded, normalized)
+        else:
+            result = self._run_torchscript(loaded, normalized)
+
+        return PredictionResult(
+            disease_name=manifest.disease_name_for(result.disease_name),
+            confidence=result.confidence,
+        )
+
+    @staticmethod
+    def _run_keras(loaded: LoadedModel, normalized: Any) -> PredictionResult:
+        """Run a Keras classifier on one HWC float32 image (NHWC batch of 1)."""
+        import numpy as np
+
+        manifest = loaded.manifest
+        batch = np.expand_dims(normalized, axis=0)
+
+        try:
+            output = loaded.model(batch, training=False)
+            scores = np.asarray(output, dtype=np.float32)
+        except Exception as exc:
+            raise ModelInferenceError("model inference failed") from exc
+
+        if scores.ndim == 2:
+            if scores.shape[0] != 1:
+                raise ModelInferenceError("model output contains an unsupported batch size")
+            scores = scores[0]
+
+        if scores.ndim != 1:
+            raise ModelInferenceError("model output must be a one-dimensional score vector")
+
+        if scores.size != len(manifest.class_labels):
+            raise ModelInferenceError(
+                "model output size does not match the configured class labels"
+            )
+
+        if manifest.output_activation == "softmax":
+            shifted = scores - np.max(scores)
+            exp = np.exp(shifted)
+            scores = exp / np.sum(exp)
+
+        return _select_top_prediction(scores.tolist(), manifest.class_labels)
+
+    @staticmethod
+    def _run_torchscript(loaded: LoadedModel, normalized: Any) -> PredictionResult:
+        """Run a TorchScript classifier on one HWC float32 image (NCHW batch of 1)."""
         try:
             import numpy as np
             import torch
-            from PIL import Image
         except ImportError as exc:
             raise ModelInferenceError(
                 "inference dependencies are unavailable"
             ) from exc
 
         manifest = loaded.manifest
-        input_spec = manifest.input
-
-        try:
-            with Image.open(io.BytesIO(image_bytes)) as source_image:
-                rgb_image = source_image.convert("RGB")
-                resized = rgb_image.resize(
-                    (input_spec.width, input_spec.height),
-                    Image.Resampling.BILINEAR,
-                )
-                pixels = np.asarray(resized, dtype=np.float32) / 255.0
-        except Exception as exc:
-            raise ModelInferenceError(
-                "uploaded image could not be preprocessed"
-            ) from exc
-
-        mean = np.asarray(input_spec.mean, dtype=np.float32).reshape(1, 1, 3)
-        std = np.asarray(input_spec.std, dtype=np.float32).reshape(1, 1, 3)
-        normalized = (pixels - mean) / std
         contiguous = np.ascontiguousarray(normalized)
 
         try:
@@ -179,3 +218,34 @@ class CropDiseasePredictor:
 
         scores = scores_tensor.tolist()
         return _select_top_prediction(scores, manifest.class_labels)
+
+
+def _preprocess_image(image_bytes: bytes, manifest: ModelManifest) -> Any:
+    """Decode, resize (bilinear) and normalise an image to HWC float32.
+
+    Pixels are scaled to ``[0, 1]`` and then normalised with the manifest's
+    ``mean``/``std``. For the team's Keras MobileNetV2 the manifest uses
+    mean 0 / std 1, matching ``tf.image.resize`` + ``/ 255.0`` in
+    ``model_development.ipynb`` (the model rescales to ``[-1, 1]`` itself).
+    """
+    try:
+        import numpy as np
+        from PIL import Image
+    except ImportError as exc:
+        raise ModelInferenceError("inference dependencies are unavailable") from exc
+
+    input_spec = manifest.input
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as source_image:
+            rgb_image = source_image.convert("RGB")
+            resized = rgb_image.resize(
+                (input_spec.width, input_spec.height),
+                Image.Resampling.BILINEAR,
+            )
+            pixels = np.asarray(resized, dtype=np.float32) / 255.0
+    except Exception as exc:
+        raise ModelInferenceError("uploaded image could not be preprocessed") from exc
+
+    mean = np.asarray(input_spec.mean, dtype=np.float32).reshape(1, 1, 3)
+    std = np.asarray(input_spec.std, dtype=np.float32).reshape(1, 1, 3)
+    return ((pixels - mean) / std).astype(np.float32)

@@ -50,29 +50,11 @@ class PredictionService:
         image: ValidatedImage,
     ) -> PredictionRecord:
         """Persist a validated upload and create a pending prediction."""
-        try:
-            if hasattr(image, "data") and hasattr(image, "extension"):
-                try:
-                    stored_filename = await run_in_threadpool(
-                        self._image_storage.save,
-                        image.data,
-                        image.extension,
-                    )
-                except TypeError:
-                    stored_filename = await run_in_threadpool(
-                        self._image_storage.save,
-                        image,
-                    )
-            else:
-                stored_filename = await run_in_threadpool(
-                    self._image_storage.save,
-                    image,
-                )
-        except TypeError:
-            stored_filename = await run_in_threadpool(
-                self._image_storage.save,
-                image,
-            )
+        stored_filename = await run_in_threadpool(
+            self._image_storage.save,
+            image.data,
+            image.extension,
+        )
 
         now = utcnow()
         record = PredictionRecord(

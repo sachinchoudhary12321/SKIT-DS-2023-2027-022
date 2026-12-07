@@ -33,7 +33,15 @@ class PredictionResponse(BaseModel):
     crop: str | None = Field(default=None, examples=[None])
     disease: str | None = Field(default=None, examples=[None])
     confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    error_code: str | None = Field(
+        default=None,
+        description=(
+            "Set only when status is 'failed': IMAGE_UNAVAILABLE, "
+            "MODEL_INFERENCE_ERROR or PERSISTENCE_ERROR."
+        ),
+    )
     created_at: datetime
+    updated_at: datetime
 
     @classmethod
     def from_record(cls, record: PredictionRecord) -> "PredictionResponse":
@@ -44,5 +52,7 @@ class PredictionResponse(BaseModel):
             crop=record.crop,
             disease=record.disease,
             confidence=record.confidence,
+            error_code=record.error_code,
             created_at=record.created_at,
+            updated_at=record.updated_at,
         )

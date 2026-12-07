@@ -7,14 +7,14 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Request, status
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.deps import DbSessionDep, SettingsDep
 from app.core.exceptions import DatabaseUnavailableError
 from app.schemas.common import ErrorResponse
-from app.schemas.health import DbHealthResponse, HealthResponse
+from app.schemas.health import DbHealthResponse, HealthResponse, ModelHealthResponse
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["health"])
@@ -59,3 +59,23 @@ def health_db(db: DbSessionDep) -> DbHealthResponse:
         logger.warning("Database health check failed (%s).", type(exc).__name__)
         raise DatabaseUnavailableError() from exc
     return DbHealthResponse(status="ok", database="reachable")
+
+
+@router.get(
+    "/health/model",
+    response_model=ModelHealthResponse,
+    summary="ML model status",
+    description=(
+        "Reports whether a trained model is configured and loaded. Loads the "
+        "model lazily on first call. When unavailable, uploads stay 'pending'."
+    ),
+)
+async def health_model(request: Request) -> ModelHealthResponse:
+    """Report ML model availability without exposing file paths."""
+    predictor = request.app.state.predictor
+    available = await predictor.warm_up()
+    return ModelHealthResponse(
+        configured=predictor.configured,
+        available=available,
+        reason=None if available else predictor.unavailable_reason,
+    )

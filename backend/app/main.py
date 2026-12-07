@@ -39,15 +39,12 @@ from app.storage.image_storage import ImageStorage
 logger = logging.getLogger(__name__)
 
 _OPENAPI_TAGS = [
-    {"name": "health", "description": "Service and database liveness."},
+    {"name": "health", "description": "Service, database and ML model status."},
     {"name": "predictions", "description": "Upload crop images and track prediction requests."},
     {"name": "diseases", "description": "Disease information catalogue."},
     {
         "name": "recommendations",
-        "description": (
-            "Treatment recommendations. Contract-only for now: valid requests "
-            "return 501 NOT_IMPLEMENTED until the engine is connected."
-        ),
+        "description": "Treatment recommendations served from the curated disease catalogue.",
     },
 ]
 
@@ -116,7 +113,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     disease_repository = SqlDiseaseRepository(session_factory)
     disease_service = DiseaseService(repository=disease_repository)
-    recommendation_service = RecommendationService()
+    recommendation_service = RecommendationService(disease_repository)
 
     app = FastAPI(
         title="Crop Care Crop API",

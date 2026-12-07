@@ -21,19 +21,7 @@ pytest-asyncio>=0.24,<2.0            # runs `async def test_*` without boilerpla
 httpx>=0.27,<1.0                     # required by fastapi.testclient
 
 # ---------------------------------------------------------------------------
-# Reserved for ML inference & Chatbot — uncomment when live weights are provided:
-#
-# ML Inference (TorchScript / PyTorch runtime):
-#   torch>=2.4,<3.0
-#   torchvision>=0.19,<1.0
-#   pillow>=10.4,<12.0
-#   numpy>=1.26,<3.0
-#   ultralytics>=8.2
-#   opencv-python-headless>=4.10
-#   scikit-learn>=1.5
-#
-# Chatbot Integration:
-#   langchain>=0.2
-#   langgraph>=0.2
-#   ollama>=0.3
+# ML inference runtime (TensorFlow/Keras, optional): see requirements-ml.txt.
+# The chatbot (LangChain / Ollama) is not implemented in the backend yet, so
+# no chatbot dependencies are listed.
 # ---------------------------------------------------------------------------

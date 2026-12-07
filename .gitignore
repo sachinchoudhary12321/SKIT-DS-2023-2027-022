@@ -1,0 +1,29 @@
+# Repository-wide ignores. backend/ and frontend/ have their own .gitignore.
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# Secrets / local environment
+.env
+.env.*
+!.env.example
+
+# Trained model artifacts and training outputs (share them outside Git)
+*.h5
+*.keras
+*.pt
+*.pth
+*.onnx
+clean_classes.json
+clean_*_history.json
+
+# Node
+node_modules/
+
+# OS
+.DS_Store
+Thumbs.db

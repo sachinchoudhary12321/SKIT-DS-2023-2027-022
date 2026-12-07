@@ -72,15 +72,15 @@ Requirements derived directly from the official **Functional Requirements Finali
 | ID | Type | Requirement Description | Priority | Status & Module |
 | :--- | :---: | :--- | :---: | :--- |
 | **FR-001** | Functional | Allow farmers to upload crop images through a responsive web interface | **High** | ✅ Implemented in `frontend/app/page.tsx` & `dashboard/page.tsx` with drag-and-drop & mobile file picker. |
-| **FR-002** | Functional | Detect crop disease from uploaded image using AI/ML model | **High** | ✅ Implemented via MobileNetV2 pipeline & FastAPI `/api/v1/predictions`. |
+| **FR-002** | Functional | Detect crop disease from uploaded image using AI/ML model | **High** | 🟡 Backend serves the Keras MobileNetV2 format via `/api/v1/predictions`; the trained `.h5` weights are not in the repo, so predictions stay `pending` until they are configured (see `backend/README.md`). |
 | **FR-003** | Functional | Predict disease risk by analyzing **weather, soil report & farm history** | **High** | ✅ Implemented in `FarmerDashboard` with microclimate sensors, soil NPK/pH telemetry, and prior outbreak history. |
-| **FR-004** | Functional | Generate personalized agronomic treatment | **Medium** | ✅ Implemented with dual chemical dosage guidelines and organic bio-fungicide alternatives. |
-| **FR-005** | Functional | Provide an interactive AI chatbot for agronomy consultation | **Medium** | ✅ Implemented via AI Crop Doctor Assistant (Llama 3 / LangChain interface). |
+| **FR-004** | Functional | Generate personalized agronomic treatment | **Medium** | ✅ Curated catalogue treatment steps served by `/api/v1/diseases/{name}` and `/api/v1/recommendations`. |
+| **FR-005** | Functional | Provide an interactive AI chatbot for agronomy consultation | **Medium** | 🟡 Chat UI prototype only (canned client-side replies); no LangChain / Llama 3 backend yet. |
 | **NFR-001** | Non-Functional | Responsive and user-friendly UI | **High** | ✅ Mobile-first Tailwind CSS v4 design. |
 | **NFR-002** | Non-Functional | Store and manage structured data reliably | **High** | ✅ SQLite / PostgreSQL with SQLAlchemy and Alembic migrations. |
-| **NFR-003** | Non-Functional | Provide a database as vector DB | **High** | ✅ Chroma DB integration for RAG and knowledge retrieval. |
+| **NFR-003** | Non-Functional | Provide a database as vector DB | **High** | ❌ Not implemented yet (no Chroma DB / RAG code in the repository). |
 | **NFR-004** | Non-Functional | Scalable to support multiple concurrent users | **Medium** | ✅ Asynchronous FastAPI architecture and static Next.js prerendering. |
-| **NFR-005** | Non-Functional | Maintain high standard of accuracy | **High** | ✅ 94.8% test accuracy on un-leaked clean test partition. |
+| **NFR-005** | Non-Functional | Maintain high standard of accuracy | **High** | 🟡 94.8% test accuracy reported for the clean test partition; the committed notebooks have no outputs, so this cannot be reproduced from the repository yet. |
 | **Constraint 1** | Constraint | Support disease detection only for crops in trained dataset | — | ✅ Validated for 15 wheat diseases. |
 | **Constraint 2** | Constraint | Require clean and properly captured crop leaf images | — | ✅ Client-side pre-validation (`lib/imageValidation.ts`) checking green pixel saturation and contrast. |
 
@@ -167,11 +167,11 @@ crop-care/
 
 #### 1. Clone the repository
 ```bash
-git clone https://github.com/Rishabh03354/Crop-Care.git
-cd Crop-Care
+git clone https://github.com/sachinchoudhary12321/SKIT-DS-2023-2027-022.git
+cd SKIT-DS-2023-2027-022
 ```
 
-#### 2. Set up Backend (FastAPI)
+#### 2. Set up Backend (FastAPI + PostgreSQL)
 ```bash
 cd backend
 python -m venv venv
@@ -180,8 +180,12 @@ venv\Scripts\activate
 # Linux/macOS:
 # source venv/bin/activate
 pip install -r requirements.txt
+copy .env.example .env            # then set DATABASE_URL (Linux/macOS: cp)
+alembic upgrade head              # create tables
+python -m scripts.seed_diseases data/wheat_diseases.json   # load the 15-disease catalogue
 uvicorn app.main:app --reload --port 8000
 ```
+To serve the trained model, see "ML Inference Configuration" in `backend/README.md`.
 
 #### 3. Run Next.js Frontend
 ```bash

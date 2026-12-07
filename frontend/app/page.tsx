@@ -2,7 +2,7 @@
 
 import { ChangeEvent, DragEvent, useRef, useState } from "react";
 import Link from "next/link";
-import { uploadCropImage, getPrediction } from "../lib/api";
+import { uploadCropImage, waitForPrediction } from "../lib/api";
 import { validateCropImage } from "../lib/imageValidation";
 
 interface PredictionResult {
@@ -12,6 +12,7 @@ interface PredictionResult {
   crop?: string | null;
   disease?: string | null;
   confidence?: number | null;
+  error_code?: string | null;
 }
 
 export default function Home() {
@@ -154,31 +155,25 @@ export default function Home() {
       const result = await uploadCropImage(selectedImage);
       setAnalysisStep("persisting");
 
-      // 2. Fetch persisted database record via GET /api/v1/predictions/{id}
-      let cropDiagnosis: string | null = null;
-      let diseaseDiagnosis: string | null = null;
-      let confidenceRating: number | null = null;
-      let currentStatus: string = result.status;
-
+      // 2. Poll GET /api/v1/predictions/{id} until inference finishes
+      //    (stays "pending" when no trained model is configured on the backend).
+      let persisted = null;
       try {
-        const persisted = await getPrediction(result.prediction_id);
-        currentStatus = persisted.status || currentStatus;
-        cropDiagnosis = persisted.crop;
-        diseaseDiagnosis = persisted.disease;
-        confidenceRating = persisted.confidence;
+        persisted = await waitForPrediction(result.prediction_id);
       } catch {
-        // Fall back gracefully to result data
+        // Status lookup failed; show what the upload response told us.
       }
 
       setAnalysisStep("done");
       setIsAnalyzing(false);
       setPredictionResult({
         prediction_id: result.prediction_id,
-        status: currentStatus,
+        status: persisted?.status ?? result.status,
         filename: result.filename,
-        crop: cropDiagnosis,
-        disease: diseaseDiagnosis,
-        confidence: confidenceRating,
+        crop: persisted?.crop ?? null,
+        disease: persisted?.disease ?? null,
+        confidence: persisted?.confidence ?? null,
+        error_code: persisted?.error_code ?? null,
       });
     } catch (err) {
       console.error("Crop image upload failed:", err);
@@ -536,6 +531,29 @@ export default function Home() {
                       <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800">
                         Status: {predictionResult.status}
                       </span>
+                    </div>
+
+                    <div className="mt-4 rounded-xl border border-slate-200 p-4 text-sm">
+                      {predictionResult.status === "completed" && predictionResult.disease ? (
+                        <p>
+                          <span className="font-semibold text-slate-500">Diagnosis: </span>
+                          <span className="font-bold text-slate-900">{predictionResult.disease}</span>
+                          {predictionResult.confidence !== null && predictionResult.confidence !== undefined && (
+                            <span className="text-slate-600">
+                              {" "}({(predictionResult.confidence * 100).toFixed(1)}% confidence)
+                            </span>
+                          )}
+                        </p>
+                      ) : predictionResult.status === "failed" ? (
+                        <p className="text-red-700">
+                          Analysis failed on the server ({predictionResult.error_code || "unknown error"}).
+                        </p>
+                      ) : (
+                        <p className="text-amber-800">
+                          Image stored, but no diagnosis yet: the ML model is not connected on the
+                          backend, so the prediction is still {predictionResult.status}.
+                        </p>
+                      )}
                     </div>
 
                     <div className="mt-4 grid grid-cols-1 gap-3 rounded-xl bg-slate-50 p-4 text-xs sm:grid-cols-2">

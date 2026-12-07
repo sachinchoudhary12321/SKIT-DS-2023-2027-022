@@ -22,3 +22,17 @@ class DbHealthResponse(BaseModel):
 
     status: Literal["ok"] = "ok"
     database: Literal["reachable"] = "reachable"
+
+
+class ModelHealthResponse(BaseModel):
+    """Payload returned by ``GET /api/v1/health/model``.
+
+    Always 200: an unavailable model is a normal, reportable state (uploads are
+    still accepted and stay ``pending``).
+    """
+
+    configured: bool = Field(..., description="MODEL_ARTIFACT_PATH / MODEL_MANIFEST_PATH set.")
+    available: bool = Field(..., description="A model is loaded and ready for inference.")
+    reason: str | None = Field(
+        default=None, description="Why the model is unavailable (null when available)."
+    )

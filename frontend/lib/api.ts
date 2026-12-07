@@ -12,19 +12,49 @@ export interface ApiErrorPayload {
   details?: unknown;
 }
 
+/** Lifecycle states returned by the FastAPI backend (app/domain/prediction.py). */
+export type PredictionStatus = "pending" | "processing" | "completed" | "failed";
+
 export interface PredictionCreated {
   prediction_id: string;
-  status: "received" | "pending" | "completed" | "failed";
+  status: PredictionStatus;
   filename: string;
 }
 
 export interface PredictionRecord {
   prediction_id: string;
-  status: "received" | "pending" | "completed" | "failed";
+  status: PredictionStatus;
   crop: string | null;
+  /** Disease catalogue slug, e.g. "yellow-rust" (null until completed). */
   disease: string | null;
+  /** Model confidence in [0, 1] (null until completed). */
   confidence: number | null;
+  /** Set only when status is "failed". */
+  error_code?: string | null;
   created_at: string;
+  updated_at?: string;
+}
+
+export interface ModelHealth {
+  configured: boolean;
+  available: boolean;
+  reason: string | null;
+}
+
+export interface RecommendationItem {
+  category: "treatment" | "prevention" | "monitoring";
+  title: string;
+  description: string;
+}
+
+export interface RecommendationResult {
+  crop: string;
+  disease: string;
+  display_name: string;
+  severity: string;
+  recommendations: RecommendationItem[];
+  source: string;
+  generated_at: string;
 }
 
 export interface BackendHealth {
@@ -288,6 +318,61 @@ export async function getPrediction(predictionId: string): Promise<PredictionRec
   }
 
   return response.json();
+}
+
+/**
+ * Poll GET /api/v1/predictions/{id} until inference finishes ("completed" or
+ * "failed") or the timeout elapses. A prediction stays "pending" when the
+ * backend has no trained model configured — callers must handle that state.
+ */
+export async function waitForPrediction(
+  predictionId: string,
+  { timeoutMs = 15000, intervalMs = 1000 }: { timeoutMs?: number; intervalMs?: number } = {}
+): Promise<PredictionRecord> {
+  const deadline = Date.now() + timeoutMs;
+  let record = await getPrediction(predictionId);
+  while (
+    (record.status === "pending" || record.status === "processing") &&
+    Date.now() < deadline
+  ) {
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+    record = await getPrediction(predictionId);
+  }
+  return record;
+}
+
+/**
+ * ML model availability (GET /api/v1/health/model).
+ */
+export async function checkModelHealth(): Promise<ModelHealth | null> {
+  try {
+    const response = await fetch(`${API_BASE_URL}/health/model`, { cache: "no-store" });
+    if (!response.ok) return null;
+    return response.json();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Curated treatment steps from the backend disease catalogue
+ * (POST /api/v1/recommendations). Returns null if the disease is not catalogued.
+ */
+export async function getRecommendations(
+  disease: string,
+  crop = "wheat"
+): Promise<RecommendationResult | null> {
+  try {
+    const response = await fetch(`${API_BASE_URL}/recommendations`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ crop, disease }),
+    });
+    if (!response.ok) return null;
+    return response.json();
+  } catch {
+    return null;
+  }
 }
 
 /**

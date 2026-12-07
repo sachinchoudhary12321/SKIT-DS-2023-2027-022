@@ -1,8 +1,8 @@
 """Treatment recommendation endpoint.
 
-Contract-only for the moment: the request/response schemas are final, but the
-engine is not implemented, so valid requests receive HTTP 501 with code
-NOT_IMPLEMENTED. No scientific content is invented.
+Serves the curated management steps stored in the disease catalogue. Nothing
+is generated: unknown diseases (or a crop the disease is not catalogued for)
+answer 404 DISEASE_NOT_FOUND.
 """
 from __future__ import annotations
 
@@ -21,14 +21,13 @@ router = APIRouter(prefix="/recommendations", tags=["recommendations"])
     response_model=RecommendationResponse,
     summary="Get treatment recommendations for a detected disease",
     description=(
-        "Validates crop/disease/optional context and returns recommended "
-        "actions. The engine is not implemented yet, so valid requests "
-        "receive HTTP 501 (code NOT_IMPLEMENTED)."
+        "Returns the curated management steps for a catalogued disease. "
+        "`disease` accepts the catalogue slug or display name (case-insensitive)."
     ),
     responses={
-        status.HTTP_501_NOT_IMPLEMENTED: {
+        status.HTTP_404_NOT_FOUND: {
             "model": ErrorResponse,
-            "description": "Recommendation engine not implemented yet",
+            "description": "Disease not catalogued for this crop",
         },
         getattr(status, "HTTP_422_UNPROCESSABLE_CONTENT", 422): {
             "model": ErrorResponse,
@@ -40,8 +39,8 @@ async def create_recommendation(
     payload: RecommendationRequest,
     service: RecommendationServiceDep,
 ) -> RecommendationResponse:
-    """Return recommended actions for a disease (not implemented yet)."""
-    items = await service.recommend(
+    """Return recommended actions for a disease."""
+    result = await service.recommend(
         crop=payload.crop,
         disease=payload.disease,
         confidence=payload.confidence,
@@ -49,7 +48,10 @@ async def create_recommendation(
     )
     return RecommendationResponse(
         crop=payload.crop,
-        disease=payload.disease,
-        recommendations=items,
+        disease=result.disease.name,
+        display_name=result.disease.display_name,
+        severity=result.disease.severity,
+        recommendations=result.items,
+        source=result.source,
         generated_at=utcnow(),
     )

@@ -3,23 +3,23 @@
 FastAPI backend for **Crop Care Crop**, an AI-powered crop disease detection
 and recommendation system (final-year project).
 
-## Status of this milestone (Basic ML Model Integration — 23 to 29 October 2026)
+## Status (System Integration — December 2026)
 
 | Feature | Status |
 |---|---|
-| `GET /api/v1/health` | ✅ Working (service liveness) |
-| `GET /api/v1/health/db` | ✅ Working (executes `SELECT 1` against database) |
-| `POST /api/v1/predictions` (image upload) | ✅ Working — validates, stores image, persists record in PostgreSQL with `pending` status, schedules background inference |
-| `GET /api/v1/predictions/{id}` | ✅ Working — fetches record from PostgreSQL (`pending` -> `processing` -> `completed` / `failed`) |
-| `GET /api/v1/diseases/{name}` | ✅ Working — reads disease records from PostgreSQL (`SqlDiseaseRepository`) with 404 for uncatalogued items |
-| `POST /api/v1/recommendations` | ✅ Contract working — returns `501 NOT_IMPLEMENTED` (no invented science) |
-| PostgreSQL Database | ✅ Integrated with SQLAlchemy 2.x and `psycopg` 3 |
-| Alembic Migrations | ✅ `0001_create_predictions` & `0002_create_diseases` created and verified |
-| Disease Catalogue Seeding | ✅ Idempotent CLI importer `scripts.seed_diseases` with 15 verified wheat classes |
-| ML Model Loader | ✅ Lazy, thread-safe cached loader (`app/ml/model_loader.py`) for TorchScript classifiers |
-| ML Predictor Interface | ✅ Manifest-driven preprocessing and classification (`app/ml/predictor.py`) |
-| Background Inference Lifecycle | ✅ Integrated into `PredictionService.process_prediction()` via FastAPI `BackgroundTasks` |
-| Swagger / ReDoc | ✅ `/docs` and `/redoc` |
+| `GET /api/v1/health` | ✅ Service liveness |
+| `GET /api/v1/health/db` | ✅ Runs `SELECT 1` against the database |
+| `GET /api/v1/health/model` | ✅ Reports whether a trained model is configured / loaded (and why not) |
+| `POST /api/v1/predictions` (image upload) | ✅ Validates, stores image, persists a `pending` record, schedules background inference |
+| `GET /api/v1/predictions/{id}` | ✅ `pending` → `processing` → `completed` / `failed` (with `error_code`) |
+| `GET /api/v1/diseases` | ✅ Lists the whole catalogue |
+| `GET /api/v1/diseases/{name}` | ✅ Catalogue entry incl. `treatment`; slug, display name or slugified display name |
+| `POST /api/v1/recommendations` | ✅ Curated treatment steps from the catalogue (404 if not catalogued; nothing generated) |
+| PostgreSQL + Alembic | ✅ `0001`/`0002` migrations and seeding verified against a real PostgreSQL server |
+| Disease catalogue seeding | ✅ `scripts.seed_diseases` imports all 15 entries **including treatment steps** |
+| ML model loader / predictor | ✅ Keras `.h5`/`.keras` (team model format) and TorchScript; manifest-driven |
+| Trained model weights | ❌ **Not in the repository** — predictions stay `pending` until the ML team provides `clean_finetuned_model.h5` + `clean_classes.json` |
+| Chatbot (LangChain / Llama 3 / Ollama) | ❌ Not implemented in the backend |
 
 **No fake predictions and no fake database data anywhere.**
 
@@ -66,38 +66,55 @@ copy .env.example .env                 # Linux/macOS: cp .env.example .env
 
 ## ML Inference Configuration
 
-The inference engine uses a decoupled adapter architecture:
+### 1. Connecting the team's trained model (Keras MobileNetV2)
 
-### 1. Artifact & Manifest Requirements
-- Supported format: **TorchScript image classifier** (`torchscript_image_classifier`).
-- The model must accept a float32 NCHW tensor and output class logits or probabilities shaped `[1, N]` or `[N]`.
-- A companion JSON manifest describes the preprocessing and output mapping:
+`model_development.ipynb` saves `clean_finetuned_model.h5` and `clean_classes.json`.
+Neither file is committed (large binaries); copy them to a folder outside Git, then:
 
-```json
-{
-  "artifact_format": "torchscript_image_classifier",
-  "class_labels": [
-    "<AUTHORITATIVE_LABEL_IN_MODEL_OUTPUT_ORDER>",
-    "<AUTHORITATIVE_LABEL_IN_MODEL_OUTPUT_ORDER>"
-  ],
-  "input": {
-    "width": 224,
-    "height": 224,
-    "mean": [0.485, 0.456, 0.406],
-    "std": [0.229, 0.224, 0.225]
-  },
-  "output_activation": "softmax"
-}
+```bash
+pip install -r requirements-ml.txt            # TensorFlow / Keras, numpy, pillow
+
+# Build the manifest. 'smut' (dataset class) has no catalogue slug of its own;
+# the catalogue entry is 'flag-smut'. Confirm this with the ML team before using the alias.
+python -m scripts.build_model_manifest C:\crop-care\models\clean_classes.json ^
+    --alias smut=flag-smut --output C:\crop-care\models\model_manifest.json
 ```
 
-### 2. Environment Variables
-Configure the paths in `.env`:
 ```dotenv
-MODEL_ARTIFACT_PATH=C:\crop-care\models\model.pt
+MODEL_ARTIFACT_PATH=C:\crop-care\models\clean_finetuned_model.h5
 MODEL_MANIFEST_PATH=C:\crop-care\models\model_manifest.json
 MODEL_DEVICE=cpu
 MODEL_WARMUP=true
 ```
+
+Check `GET /api/v1/health/model` → `{"configured": true, "available": true}`.
+
+Notes:
+- Preprocessing matches the notebook: RGB, 224×224 bilinear resize, pixels / 255
+  (the model's own `Lambda` layer rescales to [-1, 1]); the softmax head means
+  `output_activation: "none"`.
+- The model's `Lambda` layer requires loading with `safe_mode=False`. Only load
+  model files from the team — never from untrusted sources.
+- A `Lambda` layer stores Python bytecode. If loading fails with a different
+  Python version than the one used for training, re-save the model as `.keras`
+  from the same Python version as the backend.
+
+### 2. Manifest format
+
+```json
+{
+  "artifact_format": "keras_image_classifier",
+  "class_labels": ["aphid", "black rust", "..."],
+  "input": {"width": 224, "height": 224, "mean": [0, 0, 0], "std": [1, 1, 1]},
+  "output_activation": "none",
+  "catalogue_names": {"black rust": "black-rust", "smut": "flag-smut"}
+}
+```
+
+- `artifact_format`: `keras_image_classifier` (`.h5`/`.keras`, CPU) or
+  `torchscript_image_classifier` (TorchScript, needs PyTorch).
+- `class_labels`: labels in model output order.
+- `catalogue_names`: model label → disease catalogue slug (labels not listed are stored as-is).
 
 ### 3. Safe Unavailable Behavior
 - If either path is empty or files are missing, inference is disabled. Predictions remain in `pending` state; no fabricated diagnoses or synthetic disease labels are ever written to the database.
@@ -112,7 +129,11 @@ FastAPI `BackgroundTasks` executes in-process. In this milestone, tasks are not 
 pytest -v
 ```
 
-All tests execute against isolated SQLite database files in pytest's `tmp_path` and mocked ML predictor boundaries. A live PostgreSQL instance or PyTorch weights file is not required to run the test suite.
+Tests run against isolated SQLite files in pytest's `tmp_path`; no live PostgreSQL
+or trained weights are needed. `tests/test_keras_inference.py` builds a tiny
+*untrained* Keras model with the notebook's structure and runs real inference
+through the loader and API (skipped when TensorFlow is not installed). These
+tests verify the serving path, **not** model accuracy.
 
 ## Architecture
 
@@ -145,8 +166,7 @@ core     = config, logging, errors, middleware
 | `INVALID_IMAGE` | 415 | Not a supported image (content type or file signature) |
 | `FILE_TOO_LARGE` | 413 | Exceeds `MAX_UPLOAD_SIZE_MB` |
 | `PREDICTION_NOT_FOUND` | 404 | Unknown prediction id |
-| `DISEASE_NOT_FOUND` | 404 | Unknown disease name |
-| `NOT_IMPLEMENTED` | 501 | Recommendation engine not connected yet |
+| `DISEASE_NOT_FOUND` | 404 | Unknown disease name (also for recommendations) |
 | `MODEL_NOT_AVAILABLE` | 503 | Predictor called before ML integration |
 | `DATABASE_NOT_CONFIGURED` | 503 | `DATABASE_URL` is missing |
 | `DATABASE_UNAVAILABLE` | 503 | Database ping failed |
@@ -175,5 +195,10 @@ The catalogue seeds from `data/wheat_diseases.json`, derived from the project's 
 
 ## Next tasks
 
-1. **Recommendation engine** — implement `RecommendationService.recommend()` using verified active ingredients and non-chemical cultural controls.
-2. **Chatbot** — LangChain + Llama 3 via Ollama.
+1. **Trained model** — ML team to share `clean_finetuned_model.h5` + `clean_classes.json`
+   (and confirm the `smut` → `flag-smut` mapping); see "ML Inference Configuration".
+2. **Chatbot** — LangChain + Llama 3 via Ollama has no backend implementation yet.
+3. **Risk advisory** — `risk_analysis.py`'s `diagnose_with_risk_advisory()` needs the
+   full probability vector; expose top-k probabilities before integrating it.
+
+See `../docs/INTEGRATION_MAP.md` for how the modules connect and what is still open.

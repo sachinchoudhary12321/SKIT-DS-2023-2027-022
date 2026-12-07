@@ -13,6 +13,7 @@ from fastapi import Depends, Request
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings
+from app.services.chat_service import ChatService
 from app.services.disease_service import DiseaseService
 from app.services.prediction_service import PredictionService
 from app.services.recommendation_service import RecommendationService
@@ -41,6 +42,11 @@ def get_disease_service(request: Request) -> DiseaseService:
 def get_recommendation_service(request: Request) -> RecommendationService:
     """Return the process-wide recommendation service."""
     return request.app.state.recommendation_service
+
+
+def get_chat_service(request: Request) -> ChatService:
+    """Return the process-wide agronomy chatbot service."""
+    return request.app.state.chat_service
 
 
 # ---------------------------------------------------------------------------
@@ -73,4 +79,5 @@ DiseaseServiceDep = Annotated[DiseaseService, Depends(get_disease_service)]
 RecommendationServiceDep = Annotated[
     RecommendationService, Depends(get_recommendation_service)
 ]
+ChatServiceDep = Annotated[ChatService, Depends(get_chat_service)]
 DbSessionDep = Annotated[Session, Depends(get_db_session)]

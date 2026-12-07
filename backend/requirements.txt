@@ -9,6 +9,7 @@ uvicorn[standard]>=0.30,<1.0
 pydantic>=2.9,<3.0
 pydantic-settings>=2.5,<3.0
 python-multipart>=0.0.12,<1.0        # required for multipart/form-data image uploads
+httpx>=0.27,<1.0                     # Ollama chatbot client; also used by fastapi.testclient
 
 # --- Database (PostgreSQL via SQLAlchemy 2.x, synchronous) ---
 SQLAlchemy>=2.0.30,<3.0
@@ -18,10 +19,10 @@ alembic>=1.13,<2.0                   # schema migrations
 # --- Testing ---
 pytest>=8.3,<9.0
 pytest-asyncio>=0.24,<2.0            # runs `async def test_*` without boilerplate
-httpx>=0.27,<1.0                     # required by fastapi.testclient
 
 # ---------------------------------------------------------------------------
 # ML inference runtime (TensorFlow/Keras, optional): see requirements-ml.txt.
-# The chatbot (LangChain / Ollama) is not implemented in the backend yet, so
-# no chatbot dependencies are listed.
+# The chatbot calls Ollama's HTTP API directly with httpx (listed above);
+# LangChain is not needed and not installed. Ollama itself runs as a separate
+# local service: https://ollama.com
 # ---------------------------------------------------------------------------

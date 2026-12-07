@@ -19,7 +19,7 @@ and recommendation system (final-year project).
 | Disease catalogue seeding | ✅ `scripts.seed_diseases` imports all 15 entries **including treatment steps** |
 | ML model loader / predictor | ✅ Keras `.h5`/`.keras` (team model format) and TorchScript; manifest-driven |
 | Trained model weights | ❌ **Not in the repository** — predictions stay `pending` until the ML team provides `clean_finetuned_model.h5` + `clean_classes.json` |
-| Chatbot (LangChain / Llama 3 / Ollama) | ❌ Not implemented in the backend |
+| `POST /api/v1/chat` (agronomy chatbot, FR-005) | 🟡 Implemented: Ollama over HTTP, prompt grounded on the disease catalogue, 503 `CHATBOT_UNAVAILABLE` when Ollama is not configured/reachable. Tested with a mocked Ollama only — **not yet run against a real Ollama/Llama 3 server** |
 
 **No fake predictions and no fake database data anywhere.**
 
@@ -123,6 +123,73 @@ Notes:
 ### 4. Background Processing Note
 FastAPI `BackgroundTasks` executes in-process. In this milestone, tasks are not persisted across process restarts (durable Celery/Redis queue can be integrated in future phases).
 
+## Agronomy Chatbot (Ollama)
+
+`POST /api/v1/chat` answers farmers' questions with a local Ollama model
+(Llama 3 by default). It calls Ollama's HTTP API (`POST {OLLAMA_BASE_URL}/api/chat`,
+non-streaming) directly with `httpx`; LangChain is not used.
+
+### Configuration
+
+```bash
+# 1. Install Ollama (https://ollama.com), then:
+ollama pull llama3
+# 2. In backend/.env:
+OLLAMA_BASE_URL=http://localhost:11434
+OLLAMA_MODEL=llama3
+OLLAMA_TIMEOUT_SECONDS=60   # optional
+```
+
+Leave `OLLAMA_BASE_URL` or `OLLAMA_MODEL` empty to keep the chatbot disabled.
+
+### Contract
+
+Request:
+
+```json
+{
+  "message": "How do I control yellow rust?",
+  "disease": "yellow-rust",
+  "history": [
+    { "role": "user", "content": "My wheat leaves have yellow stripes." },
+    { "role": "assistant", "content": "..." }
+  ]
+}
+```
+
+- `message` — required, 1–2000 characters.
+- `disease` — optional catalogue slug or display name (e.g. the `disease` of the latest
+  completed prediction). Unknown → `404 DISEASE_NOT_FOUND`.
+- `history` — optional earlier turns, oldest first, at most 10; roles `user` / `assistant` only.
+
+Response `200`:
+
+```json
+{
+  "reply": "…model text…",
+  "disease": "yellow-rust",
+  "catalogue_sources": ["aphid", "black-rust", "…"],
+  "model": "llama3",
+  "source": "ollama",
+  "generated_at": "2026-12-07T10:00:00Z"
+}
+```
+
+Errors use the standard envelope: `503 CHATBOT_UNAVAILABLE` (Ollama not configured,
+unreachable, timed out, model not pulled, or malformed/empty reply), `404 DISEASE_NOT_FOUND`,
+`422 VALIDATION_ERROR`. On 503 the body contains only the error — no fallback reply.
+
+### Grounding and its limits
+
+The server builds the system prompt from the `diseases` table (description, symptoms,
+causes, severity and curated `treatment` steps of every entry). The prompt tells the
+model to give treatment, product and dosage advice only from that data, and to say so
+and refer the farmer to the product label or an extension officer when the catalogue
+has no dosage. The catalogue's treatment steps currently name products but contain
+**no dosage figures or application rates**. This restriction is enforced by the prompt only; the model's output is
+not post-checked, so an LLM can still disobey it. With an empty catalogue the prompt
+forbids product advice altogether.
+
 ## Test it
 
 ```bash
@@ -135,6 +202,10 @@ or trained weights are needed. `tests/test_keras_inference.py` builds a tiny
 through the loader and API (skipped when TensorFlow is not installed). These
 tests verify the serving path, **not** model accuracy.
 
+`tests/test_chat.py` replaces Ollama with `httpx.MockTransport` (plus one connection to a
+closed local port), so it checks request shape, catalogue grounding and the 503 behaviour,
+**not** the quality of real Llama 3 answers.
+
 ## Architecture
 
 ```
@@ -145,7 +216,8 @@ routes (HTTP only) ──► services (business logic) ──► repositories (d
                           │                              ├── SqlPredictionRepository (SQLAlchemy 2.x)
                           │                              └── SqlDiseaseRepository (SQLAlchemy 2.x)
                           ├── storage  (safe UUID-named image files, with rollback cleanup)
-                          └── ml       (ModelLoader + CropDiseasePredictor)
+                          ├── ml       (ModelLoader + CropDiseasePredictor)
+                          └── clients  (OllamaClient — httpx call to Ollama /api/chat)
 
 schemas  = public API contract (Pydantic v2)
 models   = SQLAlchemy ORM models (app/models/prediction.py, app/models/disease.py)
@@ -166,8 +238,9 @@ core     = config, logging, errors, middleware
 | `INVALID_IMAGE` | 415 | Not a supported image (content type or file signature) |
 | `FILE_TOO_LARGE` | 413 | Exceeds `MAX_UPLOAD_SIZE_MB` |
 | `PREDICTION_NOT_FOUND` | 404 | Unknown prediction id |
-| `DISEASE_NOT_FOUND` | 404 | Unknown disease name (also for recommendations) |
+| `DISEASE_NOT_FOUND` | 404 | Unknown disease name (also for recommendations and chat `disease`) |
 | `MODEL_NOT_AVAILABLE` | 503 | Predictor called before ML integration |
+| `CHATBOT_UNAVAILABLE` | 503 | Ollama not configured, unreachable, timed out, or returned an unusable reply |
 | `DATABASE_NOT_CONFIGURED` | 503 | `DATABASE_URL` is missing |
 | `DATABASE_UNAVAILABLE` | 503 | Database ping failed |
 | `PERSISTENCE_ERROR` | 500 | Database write failure (sanitized message) |
@@ -197,7 +270,8 @@ The catalogue seeds from `data/wheat_diseases.json`, derived from the project's 
 
 1. **Trained model** — ML team to share `clean_finetuned_model.h5` + `clean_classes.json`
    (and confirm the `smut` → `flag-smut` mapping); see "ML Inference Configuration".
-2. **Chatbot** — LangChain + Llama 3 via Ollama has no backend implementation yet.
+2. **Chatbot** — run `POST /api/v1/chat` against a real Ollama + Llama 3 server (only
+   tested with a mocked Ollama so far), and connect the dashboard chat to it (frontend).
 3. **Risk advisory** — `risk_analysis.py`'s `diagnose_with_risk_advisory()` needs the
    full probability vector; expose top-k probabilities before integrating it.
 

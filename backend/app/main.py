@@ -17,6 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.v1.router import api_v1_router
+from app.clients.ollama_client import OllamaClient
 from app.core.config import Settings, get_settings
 from app.core.exceptions import DatabaseNotConfiguredError, register_exception_handlers
 from app.core.logging import configure_logging
@@ -31,6 +32,7 @@ from app.ml.model_loader import ModelLoader
 from app.ml.predictor import CropDiseasePredictor
 from app.repositories.disease_repository import SqlDiseaseRepository
 from app.repositories.prediction_repository import SqlPredictionRepository
+from app.services.chat_service import ChatService
 from app.services.disease_service import DiseaseService
 from app.services.prediction_service import PredictionService
 from app.services.recommendation_service import RecommendationService
@@ -45,6 +47,10 @@ _OPENAPI_TAGS = [
     {
         "name": "recommendations",
         "description": "Treatment recommendations served from the curated disease catalogue.",
+    },
+    {
+        "name": "chat",
+        "description": "Agronomy chatbot (Ollama), grounded on the curated disease catalogue.",
     },
 ]
 
@@ -114,6 +120,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     disease_repository = SqlDiseaseRepository(session_factory)
     disease_service = DiseaseService(repository=disease_repository)
     recommendation_service = RecommendationService(disease_repository)
+    ollama_client = (
+        OllamaClient(
+            base_url=settings.ollama_base_url,
+            model=settings.ollama_model,
+            timeout_seconds=settings.ollama_timeout_seconds,
+        )
+        if settings.chatbot_configured
+        else None
+    )
+    chat_service = ChatService(disease_service, ollama_client)
 
     app = FastAPI(
         title="Crop Care Crop API",
@@ -135,6 +151,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.disease_repository = disease_repository
     app.state.disease_service = disease_service
     app.state.recommendation_service = recommendation_service
+    app.state.chat_service = chat_service
 
     # Middleware — last added runs first (outermost). CORS outermost so
     # preflight requests and error responses always carry CORS headers.

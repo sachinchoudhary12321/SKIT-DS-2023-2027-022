@@ -54,10 +54,23 @@ class Settings(BaseSettings):
     model_device: str = "cpu"
     model_warmup: bool = True
 
+    # --- Agronomy chatbot (Ollama) ---
+    # Leave OLLAMA_BASE_URL or OLLAMA_MODEL empty to keep the chatbot disabled;
+    # POST /chat then answers 503 CHATBOT_UNAVAILABLE.
+    # Example: OLLAMA_BASE_URL=http://localhost:11434, OLLAMA_MODEL=llama3
+    ollama_base_url: str = ""
+    ollama_model: str = ""
+    ollama_timeout_seconds: float = Field(default=60.0, gt=0)
+
     @property
     def cors_origin_list(self) -> list[str]:
         """`cors_origins` parsed into a list, ready for CORSMiddleware."""
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def chatbot_configured(self) -> bool:
+        """True when both Ollama settings are filled in."""
+        return bool(self.ollama_base_url.strip() and self.ollama_model.strip())
 
     @property
     def max_upload_size_bytes(self) -> int:

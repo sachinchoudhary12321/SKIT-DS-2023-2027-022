@@ -80,6 +80,16 @@ class StorageError(AppError):
     default_message = "The uploaded file could not be stored."
 
 
+class ChatbotUnavailableError(AppError):
+    """The agronomy chatbot cannot answer: Ollama is not configured, cannot be
+    reached, timed out, or returned an unusable response. The client never
+    receives a canned answer instead."""
+
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    code = "CHATBOT_UNAVAILABLE"
+    default_message = "The agronomy chatbot is not available."
+
+
 # ---------------------------------------------------------------------------
 # Database errors (added in the Database Integration milestone)
 # ---------------------------------------------------------------------------

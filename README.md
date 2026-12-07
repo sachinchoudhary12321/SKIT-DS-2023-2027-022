@@ -75,7 +75,7 @@ Requirements derived directly from the official **Functional Requirements Finali
 | **FR-002** | Functional | Detect crop disease from uploaded image using AI/ML model | **High** | 🟡 Backend serves the Keras MobileNetV2 format via `/api/v1/predictions`; the trained `.h5` weights are not in the repo, so predictions stay `pending` until they are configured (see `backend/README.md`). |
 | **FR-003** | Functional | Predict disease risk by analyzing **weather, soil report & farm history** | **High** | ✅ Implemented in `FarmerDashboard` with microclimate sensors, soil NPK/pH telemetry, and prior outbreak history. |
 | **FR-004** | Functional | Generate personalized agronomic treatment | **Medium** | ✅ Curated catalogue treatment steps served by `/api/v1/diseases/{name}` and `/api/v1/recommendations`. |
-| **FR-005** | Functional | Provide an interactive AI chatbot for agronomy consultation | **Medium** | 🟡 Chat UI prototype only (canned client-side replies); no LangChain / Llama 3 backend yet. |
+| **FR-005** | Functional | Provide an interactive AI chatbot for agronomy consultation | **Medium** | 🟡 Backend `POST /api/v1/chat` (Ollama / Llama 3, grounded on the disease catalogue) implemented and tested with a mocked Ollama only; dashboard chat still uses canned client-side replies. |
 | **NFR-001** | Non-Functional | Responsive and user-friendly UI | **High** | ✅ Mobile-first Tailwind CSS v4 design. |
 | **NFR-002** | Non-Functional | Store and manage structured data reliably | **High** | ✅ SQLite / PostgreSQL with SQLAlchemy and Alembic migrations. |
 | **NFR-003** | Non-Functional | Provide a database as vector DB | **High** | ❌ Not implemented yet (no Chroma DB / RAG code in the repository). |

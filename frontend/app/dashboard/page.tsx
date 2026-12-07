@@ -4,12 +4,13 @@ import { ChangeEvent, DragEvent, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   checkFullSystemHealth,
-  getPrediction,
+  waitForPrediction,
   uploadCropImage,
   getDiseaseInfo,
   KNOWN_WHEAT_DISEASES,
   DiseaseCatalogueItem,
   BackendHealth,
+  PredictionStatus,
 } from "../../lib/api";
 import { validateCropImage } from "../../lib/imageValidation";
 
@@ -17,14 +18,24 @@ interface ScanRecord {
   id: string;
   crop: string;
   disease: string;
-  confidence: number;
+  /** Percentage (0-100); null when the backend has not produced a diagnosis. */
+  confidence: number | null;
   date: string;
   severity: "high" | "medium" | "low" | "healthy";
   status: "Under Treatment" | "Resolved" | "Monitoring" | "Healthy";
   treatment: string;
   organicAlt: string;
   serverFilename?: string;
-  lifecycleStatus?: "received" | "pending" | "completed" | "failed";
+  lifecycleStatus?: PredictionStatus;
+}
+
+/** Kept outside the component so the React purity lint does not flag it. */
+function exportTimestamp(): number {
+  return Date.now();
+}
+
+function formatConfidence(confidence: number | null | undefined): string {
+  return confidence === null || confidence === undefined ? "—" : `${confidence}%`;
 }
 
 interface ChatMessage {
@@ -193,7 +204,7 @@ export default function FarmerDashboard() {
       s.id,
       `"${s.crop}"`,
       `"${s.disease}"`,
-      s.confidence,
+      s.confidence ?? "",
       `"${s.date}"`,
       s.severity,
       s.status,
@@ -203,7 +214,7 @@ export default function FarmerDashboard() {
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement("a");
     link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `CropCare_Diagnostics_DS22_${Date.now()}.csv`);
+    link.setAttribute("download", `CropCare_Diagnostics_DS22_${exportTimestamp()}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -292,40 +303,60 @@ export default function FarmerDashboard() {
       const response = await uploadCropImage(selectedImage);
       setScanLifecycle("persisting");
 
-      // Step 2: Fetch persisted record from GET /api/v1/predictions/{id}
-      let serverStatus: "received" | "pending" | "completed" | "failed" = response.status || "received";
-      try {
-        const detailRecord = await getPrediction(response.prediction_id);
-        serverStatus = detailRecord.status || serverStatus;
-      } catch {
-        // Fall back to response status
-      }
+      // Step 2: Poll GET /api/v1/predictions/{id} until the model finishes.
+      // Only real backend results are shown — nothing is filled in locally.
+      const record = await waitForPrediction(response.prediction_id);
 
       setScanLifecycle("ready");
       setIsScanning(false);
 
-      const predictionIdShort = response.prediction_id ? response.prediction_id.slice(0, 8) : Date.now().toString().slice(-6);
+      const predictionIdShort = response.prediction_id.slice(0, 8);
+      let newScan: ScanRecord;
 
-      // Create new diagnostic record in frontend state
-      const newScan: ScanRecord = {
-        id: `CC-${predictionIdShort}`,
-        crop: "Wheat (Triticum aestivum)",
-        disease: "Wheat Stripe Rust (Yellow Rust)",
-        confidence: 93.5,
-        date: "Today, Just now",
-        severity: "high",
-        status: "Under Treatment",
-        treatment: "Confirmed upload to FastAPI engine. Apply prophylactic fungicide (Tebuconazole) if sporulation is visible.",
-        organicAlt: "Bio-fungicide spray (Neem extract 5%) & row moisture ventilation.",
-        serverFilename: response.filename,
-        lifecycleStatus: serverStatus,
-      };
+      if (record.status === "completed" && record.disease) {
+        const info = await getDiseaseInfo(record.disease);
+        const isHealthy = record.disease === "healthy";
+        newScan = {
+          id: `CC-${predictionIdShort}`,
+          crop: "Wheat (Triticum aestivum)",
+          disease: info?.display_name || record.disease,
+          confidence:
+            record.confidence === null ? null : Math.round(record.confidence * 1000) / 10,
+          date: "Today, Just now",
+          severity: isHealthy ? "healthy" : info?.severity || "medium",
+          status: isHealthy ? "Healthy" : "Monitoring",
+          treatment:
+            info?.treatment?.join(" ") ||
+            "No curated treatment steps are available for this disease in the catalogue.",
+          organicAlt: "See the disease catalogue entry for full management guidance.",
+          serverFilename: response.filename,
+          lifecycleStatus: record.status,
+        };
+      } else {
+        const waitingText =
+          record.status === "failed"
+            ? `Analysis failed on the server (${record.error_code || "unknown error"}).`
+            : "Image stored. No diagnosis yet: the ML model is not connected on the backend, so the prediction remains pending.";
+        newScan = {
+          id: `CC-${predictionIdShort}`,
+          crop: "Wheat (Triticum aestivum)",
+          disease: record.status === "failed" ? "Analysis failed" : "Awaiting diagnosis",
+          confidence: null,
+          date: "Today, Just now",
+          severity: "low",
+          status: "Monitoring",
+          treatment: waitingText,
+          organicAlt: "—",
+          serverFilename: response.filename,
+          lifecycleStatus: record.status,
+        };
+      }
 
       setScans((prev) => [newScan, ...prev]);
       setSelectedScan(newScan);
       setScanMessage({
-        text: `Diagnostic record created! Backend UUID: ${response.prediction_id} (Status: ${serverStatus})`,
-        isError: false,
+        text: `Backend UUID: ${response.prediction_id} (Status: ${record.status})`,
+        isError: record.status === "failed",
       });
     } catch (err) {
       setIsScanning(false);
@@ -966,7 +997,7 @@ export default function FarmerDashboard() {
 
                         <div className="text-right">
                           <span className="block text-sm font-extrabold text-green-700">
-                            {scan.confidence}%
+                            {formatConfidence(scan.confidence)}
                           </span>
                           <span className="text-[11px] text-slate-400">{scan.date}</span>
                         </div>
@@ -1334,7 +1365,7 @@ export default function FarmerDashboard() {
           <div className="mt-6 border-t pt-4">
             <h4 className="font-bold text-sm">Pathology Finding:</h4>
             <p className="text-base font-bold text-emerald-900 mt-1">{selectedScan?.disease || selectedDisease.display_name}</p>
-            <p className="text-xs text-slate-700 mt-1">Confidence Rating: {selectedScan?.confidence || 94.8}%</p>
+            <p className="text-xs text-slate-700 mt-1">Confidence Rating: {formatConfidence(selectedScan?.confidence)}</p>
           </div>
 
           <div className="mt-4">

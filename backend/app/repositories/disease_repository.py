@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import logging
 from abc import ABC, abstractmethod
-from collections.abc import Iterable, Mapping
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
@@ -31,31 +30,6 @@ class DiseaseRepository(ABC):
     @abstractmethod
     async def upsert(self, record: DiseaseRecord) -> DiseaseRecord:
         """Create or update one catalogue record."""
-
-
-class InMemoryDiseaseRepository(DiseaseRepository):
-    """In-memory repository retained for direct unit tests only."""
-
-    def __init__(
-        self,
-        records: Iterable[DiseaseRecord] | Mapping[str, DiseaseRecord] | None = None,
-    ) -> None:
-        source = records.values() if isinstance(records, Mapping) else (records or ())
-        self._records: dict[str, DiseaseRecord] = {
-            record.name.strip().lower(): record for record in source
-        }
-
-    async def get_by_name(self, name: str) -> DiseaseRecord | None:
-        normalized = name.strip().lower()
-        return self._records.get(normalized)
-
-    async def list_all(self) -> list[DiseaseRecord]:
-        return sorted(self._records.values(), key=lambda record: record.name)
-
-    async def upsert(self, record: DiseaseRecord) -> DiseaseRecord:
-        normalized = record.name.strip().lower()
-        self._records[normalized] = record
-        return record
 
 
 class SqlDiseaseRepository(DiseaseRepository):
@@ -93,11 +67,18 @@ class SqlDiseaseRepository(DiseaseRepository):
         slug = clean.lower().replace(" ", "-")
         with self._session_factory() as session:
             try:
-                # Flexible lookup: matches exact name, lowercase, slug, or display_name
-                stmt = select(Disease).where(
-                    (func.lower(Disease.name) == clean.lower())
-                    | (func.lower(Disease.name) == slug)
-                    | (func.lower(Disease.display_name) == clean.lower())
+                # Flexible lookup: exact name, lowercase, slug, display_name, or
+                # slugified display_name ("powdery-mildew" -> "Powdery Mildew").
+                stmt = (
+                    select(Disease)
+                    .where(
+                        (func.lower(Disease.name) == clean.lower())
+                        | (func.lower(Disease.name) == slug)
+                        | (func.lower(Disease.display_name) == clean.lower())
+                        | (func.replace(func.lower(Disease.display_name), " ", "-") == slug)
+                    )
+                    .order_by(Disease.name.asc())
+                    .limit(1)
                 )
                 model = session.scalar(stmt)
                 return _to_domain(model) if model is not None else None
@@ -139,13 +120,13 @@ class SqlDiseaseRepository(DiseaseRepository):
 
 def _apply_record(model: Disease, record: DiseaseRecord) -> None:
     model.name = record.name.strip()
-    model.display_name = getattr(record, "display_name", record.name)
+    model.display_name = record.display_name or record.name
     model.crop = record.crop
     model.description = record.description
     model.symptoms = list(record.symptoms or ())
-    model.causes = getattr(record, "causes", "")
-    model.treatment = list(getattr(record, "treatment", ()))
-    model.severity = getattr(record, "severity", "medium")
+    model.causes = record.causes or ""
+    model.treatment = list(record.treatment or ())
+    model.severity = record.severity or "medium"
 
 
 def _to_domain(model: Disease) -> DiseaseRecord:
@@ -157,4 +138,5 @@ def _to_domain(model: Disease) -> DiseaseRecord:
         symptoms=tuple(model.symptoms or ()),
         causes=model.causes or "",
         severity=model.severity or "medium",
+        treatment=tuple(model.treatment or ()),
     )

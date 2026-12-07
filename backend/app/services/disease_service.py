@@ -16,10 +16,13 @@ class DiseaseService:
         """Return the catalogue entry for `name`.
 
         Raises:
-            DiseaseNotFoundError: when the name is not in the catalogue
-                (currently always — the catalogue is connected in a later task).
+            DiseaseNotFoundError: when the name is not in the catalogue.
         """
         record = await self._repository.get_by_name(name)
         if record is None:
             raise DiseaseNotFoundError(f"Disease '{name}' is not in the catalogue.")
         return record
+
+    async def list_diseases(self) -> list[DiseaseRecord]:
+        """Return every catalogue entry (empty if the catalogue is not seeded)."""
+        return await self._repository.list_all()

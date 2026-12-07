@@ -87,6 +87,7 @@ def load_records(path: Path) -> list[DiseaseRecord]:
                 symptoms=_string_list(item.get("symptoms"), "symptoms"),
                 causes=causes,
                 severity=severity,
+                treatment=_string_list(item.get("treatment"), "treatment"),
             )
         )
 
@@ -127,7 +128,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.dry_run:
         print(f"Validated {len(records)} catalogue record(s); no writes performed.")
         for record in records:
-            print(f"- {record.display_name} ({record.name}) [crop={record.crop}, severity={record.severity}]")
+            print(
+                f"- {record.display_name} ({record.name}) "
+                f"[crop={record.crop}, severity={record.severity}, "
+                f"treatment_steps={len(record.treatment)}]"
+            )
         return 0
 
     settings = get_settings()

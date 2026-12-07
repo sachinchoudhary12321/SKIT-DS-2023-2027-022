@@ -8,15 +8,17 @@ from dataclasses import dataclass
 class DiseaseRecord:
     """Disease catalogue entry.
 
-    The concrete catalogue (names, symptoms, causes, descriptions) is loaded
-    in a later task (PostgreSQL table or curated dataset). No scientific
-    content is invented at this stage — the repository ships empty.
+    Records are imported from the team-curated catalogue
+    (``data/wheat_diseases.json``) by ``scripts.seed_diseases``. The backend
+    never invents catalogue or treatment content.
     """
 
-    name: str                       # canonical slug, e.g. "tomato-late-blight"
-    display_name: str               # e.g. "Tomato Late Blight"
-    crop: str                       # e.g. "Tomato"
+    name: str                       # canonical slug, e.g. "yellow-rust"
+    display_name: str               # e.g. "Yellow Rust"
+    crop: str                       # e.g. "Wheat"
     description: str
     symptoms: tuple[str, ...]
     causes: str
     severity: str                   # "low" | "medium" | "high"
+    # Curated management steps from the catalogue (may be empty).
+    treatment: tuple[str, ...] = ()

@@ -7,14 +7,18 @@ from app.domain.disease import DiseaseRecord
 
 
 class DiseaseResponse(BaseModel):
-    """Disease information contract (served once the catalogue is connected)."""
+    """One entry of the team-curated disease catalogue."""
 
-    name: str = Field(..., examples=["tomato-late-blight"])
-    display_name: str = Field(..., examples=["Tomato Late Blight"])
-    crop: str = Field(..., examples=["Tomato"])
+    name: str = Field(..., examples=["yellow-rust"])
+    display_name: str = Field(..., examples=["Yellow Rust"])
+    crop: str = Field(..., examples=["Wheat"])
     description: str
     symptoms: list[str]
     causes: str
+    treatment: list[str] = Field(
+        default_factory=list,
+        description="Curated management steps from the catalogue (may be empty).",
+    )
     severity: str = Field(..., description="low | medium | high")
 
     @classmethod
@@ -26,5 +30,13 @@ class DiseaseResponse(BaseModel):
             description=record.description,
             symptoms=list(record.symptoms),
             causes=record.causes,
+            treatment=list(record.treatment),
             severity=record.severity,
         )
+
+
+class DiseaseListResponse(BaseModel):
+    """All catalogue entries, ordered by name."""
+
+    items: list[DiseaseResponse]
+    count: int

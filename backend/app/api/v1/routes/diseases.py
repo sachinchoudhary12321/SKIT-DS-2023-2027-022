@@ -1,7 +1,7 @@
-"""Disease information endpoint.
+"""Disease information endpoints, backed by the PostgreSQL disease catalogue.
 
-Contract-only: the catalogue repository ships empty, so every lookup returns
-404 DISEASE_NOT_FOUND until the catalogue is connected in a later task.
+The catalogue is imported from ``data/wheat_diseases.json`` with
+``python -m scripts.seed_diseases``. Unknown names answer 404 DISEASE_NOT_FOUND.
 """
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from fastapi import APIRouter, Path, status
 
 from app.api.deps import DiseaseServiceDep
 from app.schemas.common import ErrorResponse
-from app.schemas.disease import DiseaseResponse
+from app.schemas.disease import DiseaseListResponse, DiseaseResponse
 
 router = APIRouter(prefix="/diseases", tags=["diseases"])
 
@@ -21,9 +21,22 @@ DiseaseName = Annotated[
         min_length=1,
         max_length=100,
         pattern=r"^[A-Za-z0-9 _-]+$",
-        description="Disease identifier/slug, e.g. 'tomato-late-blight'.",
+        description="Disease slug, name or display name, e.g. 'yellow-rust'.",
     ),
 ]
+
+
+@router.get(
+    "",
+    response_model=DiseaseListResponse,
+    summary="List the disease catalogue",
+    description="Returns every catalogue entry ordered by name (empty if not seeded).",
+)
+async def list_diseases(service: DiseaseServiceDep) -> DiseaseListResponse:
+    """Return all catalogue entries."""
+    records = await service.list_diseases()
+    items = [DiseaseResponse.from_record(record) for record in records]
+    return DiseaseListResponse(items=items, count=len(items))
 
 
 @router.get(
@@ -31,8 +44,9 @@ DiseaseName = Annotated[
     response_model=DiseaseResponse,
     summary="Get disease information",
     description=(
-        "Returns catalogue information for a disease slug. The catalogue is "
-        "connected in a later task; until then this endpoint answers 404."
+        "Returns catalogue information for a disease. Matching is "
+        "case-insensitive and accepts the slug, the display name, or the "
+        "display name written as a slug."
     ),
     responses={
         status.HTTP_404_NOT_FOUND: {

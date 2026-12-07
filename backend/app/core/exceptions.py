@@ -72,15 +72,6 @@ class ModelNotAvailableError(AppError):
     default_message = "The disease prediction model is not available."
 
 
-class NotImplementedFeatureError(AppError):
-    status_code = status.HTTP_501_NOT_IMPLEMENTED
-    code = "NOT_IMPLEMENTED"
-    default_message = "This feature is not implemented yet."
-
-
-FeatureNotImplementedError = NotImplementedFeatureError
-
-
 class StorageError(AppError):
     """Internal storage failure. Never leaks filesystem paths to clients."""
 

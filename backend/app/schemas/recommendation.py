@@ -1,7 +1,7 @@
 """Schemas for the treatment recommendation API.
 
-Contract-only for now: the engine is not implemented, so valid requests get
-HTTP 501. The schemas define the target shape for the future implementation.
+Recommendations are served from the curated disease catalogue; see
+``app.services.recommendation_service``.
 """
 from __future__ import annotations
 
@@ -28,8 +28,8 @@ class RecommendationContext(BaseModel):
 class RecommendationRequest(BaseModel):
     """Request body for POST /api/v1/recommendations."""
 
-    crop: str = Field(..., min_length=1, max_length=100, examples=["tomato"])
-    disease: str = Field(..., min_length=1, max_length=200, examples=["late blight"])
+    crop: str = Field(..., min_length=1, max_length=100, examples=["wheat"])
+    disease: str = Field(..., min_length=1, max_length=200, examples=["yellow-rust"])
     confidence: float | None = Field(default=None, ge=0.0, le=1.0)
     context: RecommendationContext | None = None
 
@@ -46,6 +46,12 @@ class RecommendationResponse(BaseModel):
     """Recommended actions for a detected disease."""
 
     crop: str
-    disease: str
+    disease: str = Field(..., description="Canonical catalogue slug of the disease.")
+    display_name: str
+    severity: str = Field(..., description="Catalogue severity: low | medium | high")
     recommendations: list[RecommendationItem]
+    source: str = Field(
+        ...,
+        description="Where the advice comes from. Currently always 'disease-catalogue'.",
+    )
     generated_at: datetime
